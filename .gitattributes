@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Normalize line endings: LF in the repository and in every checkout.
+* text=auto eol=lf
+
+# Not part of a git-based archive (the Composer package, release downloads):
+# the development tooling and the tests stay in the repository. Every pattern
+# is anchored with a leading slash, so none of them can reach a directory of
+# the same name below etc/ or view/, which the package needs.
+/.github/ export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/e2e/ export-ignore
+/scripts/ export-ignore
+/Test/ export-ignore

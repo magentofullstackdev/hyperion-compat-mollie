@@ -1,0 +1,38 @@
+<?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sergiu Ro -- magentofullstackdev
+/**
+ * The waiting page after the return from Mollie, while the payment is not confirmed yet.
+ *
+ * Mollie's controller sets `status_url` (its REST route that answers with the state of the
+ * order) and `redirect_url` (its route that reads the payment once more and sends the shopper
+ * to the success page, or back to the cart with a message) on this block. The script asks the
+ * first until the answer is no longer "pending", then opens the second. The link is the same
+ * way out, and the only one without JavaScript; the stylesheet of the page shows it after a
+ * while, or at once when the state could not be read (css/processing-wait.css says why).
+ *
+ * @var \Magento\Framework\View\Element\Template $block
+ * @var \Magento\Framework\Escaper $escaper
+ */
+$statusUrl = (string) $block->getData('status_url');
+$redirectUrl = (string) $block->getData('redirect_url');
+if ($redirectUrl === '') {
+    return;
+}
+?>
+<div class="hcm-wait"
+     data-hyperion-mollie-wait
+     data-status-url="<?= $escaper->escapeHtmlAttr($statusUrl) ?>"
+     data-redirect-url="<?= $escaper->escapeHtmlAttr($redirectUrl) ?>">
+    <div class="hcm-wait__card">
+        <p class="hcm-wait__status" role="status" data-hyperion-mollie-wait-status>
+            <?= $escaper->escapeHtml(__('We are waiting for the confirmation of your payment. This page continues by itself.')) ?>
+        </p>
+        <p class="hcm-wait__continue" data-hyperion-mollie-wait-continue>
+            <a href="<?= $escaper->escapeUrl($redirectUrl) ?>">
+                <?= $escaper->escapeHtml(__('Continue without waiting')) ?>
+            </a>
+        </p>
+    </div>
+</div>
+<script type="module" src="<?= $escaper->escapeUrl($block->getViewFileUrl('Magentofullstackdev_HyperionCompatMollie::js/processing-wait.js')) ?>"></script>

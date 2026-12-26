@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (c) 2026 Sergiu Ro - magentofullstackdev
+-->
+<!--
+    Under the Hyperion theme (Observer\AddThemeHandles adds this handle), the page Mollie's
+    module sends a shopper to when the payment is not confirmed yet at the return from Mollie.
+    The module's own template polls with RequireJS, which the theme does not load. Its block
+    stays (the module's controller sets the URLs on it by name); only the template and the page
+    layout change. A store view on another theme keeps the module's page.
+
+    The breadcrumb trail goes: the module sets the page title after the layout is built, so the
+    trail would show the route name, and a page that forwards by itself has nowhere to lead back to.
+-->
+<page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      layout="1column"
+      xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <head>
+        <meta name="robots" content="NOINDEX,NOFOLLOW"/>
+        <css src="Magentofullstackdev_HyperionCompatMollie::css/processing-wait.css"/>
+    </head>
+    <body>
+        <referenceBlock name="breadcrumbs" remove="true"/>
+        <referenceBlock name="mollie.processing.wait"
+                        template="Magentofullstackdev_HyperionCompatMollie::checkout/processing-wait.phtml"/>
+    </body>
+</page>

@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (c) 2026 Sergiu Ro - magentofullstackdev
+-->
+<!--
+    Magentofullstackdev_HyperionCompatMollie
+
+    Makes the payment methods of Mollie's official module (mollie_methods_*)
+    work in the Hyperion checkout. The adapter registers one payment renderer
+    in etc/frontend/di.xml and, where Hyperion renders the page, replaces the
+    template of Mollie's waiting page and drops the stylesheet of Mollie's
+    own checkout rows. It has no plugin and no preference, and references no
+    Mollie class.
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:Module/etc/module.xsd">
+    <module name="Magentofullstackdev_HyperionCompatMollie">
+        <sequence>
+            <module name="Magentofullstackdev_HyperionCore"/>
+            <module name="Magentofullstackdev_HyperionCheckout"/>
+            <module name="Mollie_Payment"/>
+        </sequence>
+    </module>
+</config>

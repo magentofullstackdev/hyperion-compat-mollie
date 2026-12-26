@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (c) 2026 Sergiu Ro - magentofullstackdev
+-->
+<!--
+    The renderer pool of the Hyperion checkout is filled in the frontend area
+    only: an item of the global etc/di.xml would be dropped on the storefront.
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+    <type name="Magentofullstackdev\HyperionCheckout\Model\Payment\RendererPool">
+        <arguments>
+            <argument name="renderers" xsi:type="array">
+                <item name="mollie_methods" xsi:type="array">
+                    <item name="pattern" xsi:type="string">mollie_methods_(?!(?:applepay|pointofsale|expresscomponents|paymentlink|reorder)$)[a-z0-9]+</item>
+                    <item name="type" xsi:type="string">redirect</item>
+                    <item name="redirect_route" xsi:type="string">mollie/checkout/redirect</item>
+                    <item name="api_version" xsi:type="string">1</item>
+                    <item name="sort_order" xsi:type="number">100</item>
+                </item>
+            </argument>
+        </arguments>
+    </type>
+</config>

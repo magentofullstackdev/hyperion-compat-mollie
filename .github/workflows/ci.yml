@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: MIT
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Once a week without a push: the constraint on Mollie's module admits its next patch
+  # release, and the gate leg is where a change of its routes or layouts shows.
+  schedule:
+    - cron: '23 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scripts:
+    name: Scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: The waiting page script, and each check of the public API gate on a planted violation
+        # Patterns, not directories: Node takes a directory argument for a file to run.
+        run: node --test "scripts/*.test.mjs" "Test/Js/*.test.mjs"
+
+  php:
+    # The adapter names no Mollie class, so its code is analyzed and tested against
+    # Mage-OS and Hyperion alone. Mollie's module is installed on the gate leg only,
+    # where the tests that read its routes, layouts and method codes run; the other
+    # legs skip them.
+    name: ${{ matrix.label }} / Mage-OS ${{ matrix.line }} / PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: gate, line: '4', mageos: '4.2.*', php: '8.5' }
+          - { label: php-8.4, line: '4', mageos: '4.2.*', php: '8.4' }
+          - { label: php-8.3, line: '4', mageos: '4.2.*', php: '8.3' }
+          - { label: tier-2, line: '3.6', mageos: '3.6.*', php: '8.4', predis2: true }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: adapter
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: bcmath, gd, intl, mbstring, pdo_mysql, soap, sockets, sodium, xsl, zip
+          tools: composer:v2
+          coverage: none
+      - uses: actions/setup-node@v5
+        if: matrix.label == 'gate'
+        with:
+          node-version: '22'
+      - name: composer validate
+        if: matrix.label == 'gate'
+        run: composer validate --strict --no-interaction adapter/composer.json
+      - name: The package archive carries the whole module and no tooling
+        if: matrix.label == 'gate'
+        # The Composer package is the archive of the tag: an export-ignore pattern that
+        # matches too much would publish a module without its renderer entry or its page.
+        run: |
+          set -euo pipefail
+          files="$(git -C adapter archive --format=tar HEAD | tar -t)"
+          echo "$files"
+          for needed in \
+            registration.php \
+            composer.json \
+            etc/module.xml \
+            LICENSE \
+            etc/frontend/di.xml \
+            etc/frontend/events.xml \
+            Observer/AddThemeHandles.php \
+            view/frontend/layout/hyperion_checkout_index.xml \
+            view/frontend/layout/hyperion_compat_mollie_product.xml \
+            view/frontend/layout/hyperion_compat_mollie_wait.xml \
+            view/frontend/templates/checkout/processing-wait.phtml \
+            view/frontend/web/css/processing-wait.css \
+            view/frontend/web/js/processing-wait.js \
+            i18n/en_US.csv \
+            i18n/it_IT.csv
+          do
+            grep -qxF "$needed" <<<"$files" || { echo "missing from the archive: $needed"; exit 1; }
+          done
+          if grep -E '^(e2e|scripts|Test|\.github)/' <<<"$files"; then echo "tooling in the archive"; exit 1; fi
+      - name: Locate the Composer cache
+        id: composer-cache
+        run: echo "dir=$(composer config --global cache-files-dir)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ matrix.label }}-php${{ matrix.php }}-mageos${{ matrix.mageos }}
+          restore-keys: |
+            composer-${{ matrix.label }}-php${{ matrix.php }}-
+      - name: Create a Mage-OS project (no authentication keys needed)
+        # Mage-OS 3.6 requires predis/predis ^2.0 and every 2.x release carries the two
+        # advisories named below, so Composer refuses to resolve the project. On that leg
+        # they are accepted by id; any other advisory still blocks.
+        env:
+          PREDIS2: ${{ matrix.predis2 == true }}
+        run: |
+          set -euo pipefail
+          composer create-project --no-install --repository-url=https://repo.mage-os.org/ "mage-os/project-community-edition:${{ matrix.mageos }}" magento --no-interaction --no-progress
+          if [ "$PREDIS2" = "true" ]; then
+            composer --working-dir=magento config policy.advisories.ignore-id --json '{"PKSA-f9j7-4qg7-xnh7":"Mage-OS 3.6 requires predis/predis ^2.0 and no 2.x release is free of this advisory","PKSA-b567-hr8h-6y87":"Mage-OS 3.6 requires predis/predis ^2.0 and no 2.x release is free of this advisory","PKSA-hqv4-17sz-1xjt":"Mage-OS 3.6 requires predis/predis ^2.0 and no 2.x release is free of this advisory","PKSA-9dc3-9gw5-3ypy":"Mage-OS 3.6 requires predis/predis ^2.0 and no 2.x release is free of this advisory"}'
+          fi
+          composer --working-dir=magento install --no-interaction --no-progress
+      - name: Install the Hyperion checkout from its Composer repository
+        working-directory: magento
+        run: |
+          set -euo pipefail
+          composer config repositories.hyperion composer https://repo.hyperionfront.dev
+          composer config minimum-stability beta
+          composer config prefer-stable true
+          composer require "magentofullstackdev/module-hyperion-checkout:^0.9.0-beta.10 || ^1.0" --no-interaction --no-progress
+      - name: Install Mollie's module
+        if: matrix.label == 'gate'
+        working-directory: magento
+        run: composer require "mollie/magento2:~3.4.1" --no-interaction --no-progress
+      - name: Copy the adapter into app/code
+        # The project autoloads app/code, so the classes resolve without the Composer
+        # package, and the legs without Mollie's module can run too.
+        run: |
+          set -euo pipefail
+          target=magento/app/code/Magentofullstackdev/HyperionCompatMollie
+          mkdir -p "$target"
+          cp -r adapter/registration.php adapter/composer.json adapter/etc adapter/Observer adapter/Test adapter/i18n adapter/view "$target/"
+      - name: phpcs (Magento2 standard, errors only)
+        working-directory: magento
+        # Deprecation notices raised inside legacy sniffs on new PHP versions must not fail the gate.
+        run: php -d error_reporting="E_ALL&~E_DEPRECATED" vendor/bin/phpcs --standard=Magento2 --extensions=php,phtml -n --report=summary app/code/Magentofullstackdev/HyperionCompatMollie
+      - name: phpstan level 5
+        working-directory: magento
+        run: vendor/bin/phpstan analyse --level=5 --no-progress --memory-limit=2G --error-format=github app/code/Magentofullstackdev/HyperionCompatMollie
+      - name: phpunit
+        working-directory: magento
+        # --no-extensions: the project's phpunit.xml.dist bootstraps an extension with a
+        # configuration path relative to the working directory.
+        # --fail-on-skipped: on the gate leg a skipped test means Mollie's module was not found.
+        run: vendor/bin/phpunit --no-extensions --do-not-cache-result ${{ matrix.label == 'gate' && '--fail-on-skipped' || '' }} -c dev/tests/unit/phpunit.xml.dist app/code/Magentofullstackdev/HyperionCompatMollie/Test
+      - name: Public API gate (shipped and inline scripts, plugins and preferences, entry keys, layout places, @api)
+        if: matrix.label == 'gate'
+        run: node adapter/scripts/check-public-api.mjs --hyperion magento/vendor/magentofullstackdev

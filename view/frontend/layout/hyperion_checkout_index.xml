@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (c) 2026 Sergiu Ro - magentofullstackdev
+-->
+<!--
+    The handle of the Hyperion checkout: it is loaded only while that checkout is switched on
+    for the store view. Mollie's module links a stylesheet for the payment rows of its own
+    checkout renderers there. The Hyperion checkout prints none of that markup, so the file
+    would only be one more render-blocking request. A store view on the stock checkout keeps it.
+-->
+<page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <head>
+        <remove src="Mollie_Payment::css/styles.css"/>
+    </head>
+</page>

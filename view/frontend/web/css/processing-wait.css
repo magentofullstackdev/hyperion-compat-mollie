@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Sergiu Ro - magentofullstackdev */
+
+/*
+ * The waiting page after the return from Mollie.
+ *
+ * Built on the custom properties of the Hyperion theme, so the colors of a child theme reach
+ * it; no utility class of the theme's build is relied upon. Each value has the theme's default
+ * as its fallback.
+ */
+.hcm-wait {
+    max-width: 32rem;
+    margin: 0 auto;
+    padding: 3rem 0;
+    text-align: center;
+}
+
+.hcm-wait__card {
+    display: grid;
+    gap: 1.5rem;
+    padding: 2rem;
+    border: 1px solid rgb(var(--color-subtle, 229 231 235));
+    border-radius: var(--radius-card, 0.75rem);
+    background: rgb(var(--color-surface, 255 255 255));
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+
+.hcm-wait__status {
+    margin: 0;
+    color: rgb(var(--color-text-secondary, 55 65 81));
+}
+
+/*
+ * The way out appears after ten seconds, or at once when the script could not read the state
+ * of the payment. Earlier it would do harm: Mollie's module answers a shopper who leaves while
+ * the payment is still open with a failure message and the cart, although the payment may
+ * still arrive. A delay, not a movement: nothing here depends on the motion preference. If
+ * this file does not load, the link is there from the start.
+ */
+.hcm-wait__continue {
+    margin: 0;
+    visibility: hidden;
+    animation: hcm-wait-show 0s linear 10s forwards;
+}
+
+.hcm-wait[data-hyperion-mollie-wait-late] .hcm-wait__continue {
+    visibility: visible;
+    animation: none;
+}
+
+.hcm-wait__continue a {
+    display: inline-block;
+    padding: 0.25rem 0.5rem;
+    color: rgb(var(--color-primary-strong, 29 78 216));
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+.hcm-wait__continue a:hover {
+    text-decoration-thickness: 2px;
+}
+
+@keyframes hcm-wait-show {
+    to {
+        visibility: visible;
+    }
+}

@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (c) 2026 Sergiu Ro - magentofullstackdev
+-->
+<!--
+    The product page under the Hyperion theme (Observer\AddThemeHandles adds this handle).
+    Mollie's module links the stylesheet of its buttons there; they are started by RequireJS,
+    which the theme does not load, so the file would only be one more render-blocking request.
+    A store view on another theme keeps it.
+-->
+<page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <head>
+        <remove src="Mollie_Payment::css/styles.css"/>
+    </head>
+</page>
