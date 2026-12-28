@@ -25,9 +25,10 @@ const POOL_CONFIG = 'etc/frontend/di.xml';
 const scratch = mkdtempSync(join(tmpdir(), 'compat-check-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-/** A Hyperion tree with one public and one internal class: enough for what the module names. */
+/** A Hyperion tree with the public classes the module names and one internal class. */
 const HYPERION = {
     'HyperionCheckout/registration.php': "<?php\n// Magentofullstackdev_HyperionCheckout\n",
+    'HyperionCheckout/Api/PaymentMethodOptionsProviderInterface.php': "<?php\n/**\n * The rows of a family.\n *\n * @api\n */\ninterface PaymentMethodOptionsProviderInterface {}\n",
     'HyperionCheckout/Model/Payment/RendererPool.php': "<?php\n/**\n * The pool.\n *\n * @api\n */\nclass RendererPool {}\n",
     'HyperionCheckout/Model/Internal.php': "<?php\n/**\n * Internal.\n */\nclass Internal {}\n",
     'HyperionCore/registration.php': "<?php\n// Magentofullstackdev_HyperionCore\n",
@@ -50,7 +51,7 @@ function plant(files = {}) {
     const root = join(scratch, `case-${counter += 1}`);
     const module = join(root, 'module');
     const hyperion = join(root, 'hyperion');
-    for (const path of ['registration.php', 'etc', 'i18n', 'view', 'Observer', 'Test']) {
+    for (const path of ['registration.php', 'etc', 'i18n', 'view', 'Model', 'Observer', 'Test']) {
         if (existsSync(join(ROOT, path))) cpSync(join(ROOT, path), join(module, path), { recursive: true });
     }
     write(module, files);
@@ -89,7 +90,7 @@ test('the command says what it read and exits 0 on the module as shipped', () =>
     assert.match(stdout, /no frontend\/ directory: XML, PHP and shipped scripts only/);
     assert.match(stdout, /every shipped script and inline script stands alone \(1 scripts and 1 templates read\)/);
     assert.match(stdout, /@api \([1-9]\d* PHP and [1-9]\d* XML files read\)/);
-    assert.match(stdout, /Hyperion classes used: .*RendererPool, .*ThemeScope/);
+    assert.match(stdout, /Hyperion classes used: .*PaymentMethodOptionsProviderInterface, .*RendererPool, .*ThemeScope/);
 });
 
 test('the command exits 1 and names the place of a violation', () => {

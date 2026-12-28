@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Magentofullstackdev\HyperionCompatMollie\Test\Unit\Etc;
 
 use Magentofullstackdev\HyperionCheckout\Model\Payment\RendererPool;
+use Magentofullstackdev\HyperionCompatMollie\Model\Hyperion\MethodOptions;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
@@ -25,6 +26,7 @@ class DiConfigTest extends TestCase
                         . '[a-z0-9]+',
                     'type' => 'redirect',
                     'redirect_route' => 'mollie/checkout/redirect',
+                    'options_provider' => MethodOptions::class,
                     'api_version' => '1',
                     'sort_order' => '100',
                 ],

@@ -6,7 +6,8 @@
 // <installDir> is the Magento install directory (Docker Compose project with the services php-fpm and db).
 //
 //   methods     what the checkout offers per display currency and country (notes), every offered row served by the
-//               one pool entry, nothing requested from Mollie and no stylesheet of the module on the storefront
+//               one pool entry with the logo of its method, nothing requested from Mollie and no stylesheet of the
+//               module on the storefront
 //   guest       every method the test profile offers, as a guest: paid on Mollie's test page, the success page, one
 //               order, one payment of the same amount and currency, the order paid once the webhook is processed
 //   customer    the same as a signed-in customer, one method
@@ -21,9 +22,9 @@
 //   reload      a reload with the method selected
 //   agreements  a checkout agreement: Place Order waits for the box, the order request carries it
 //   network     the order request fails before it reaches the store (a message, then the order goes through), and
-//               its answer is lost after the store placed the order (what the shopper and the merchant are left with)
-//   settings    two settings of the module: the embedded card form switched on (the hosted card page still pays) and
-//               "redirect to the checkout" after a failed payment
+//               its answer is lost after the store placed the order (the shopper is sent to Mollie all the same)
+//   settings    settings of the module: the embedded card form switched on (the hosted card page still pays), the
+//               logos switched off, the instructions of a method, and "redirect to the checkout" after a failed payment
 //   a11y        the rows by name and by keyboard, a 320 px viewport
 //
 // Webhooks. Mollie refuses a payment whose webhook address it cannot reach, and only the webhook (or the module's
@@ -40,10 +41,10 @@
 // (default: ../hyperion beside this repository). The orders stay, with the stock they took; the customer, the coupons
 // and the agreement of the run are removed at the end. Settings changed for a part are put back as they were found,
 // also when the run is interrupted.
-// Prints numbered PASS / FAIL / SKIP lines, NOTE lines for observed facts, KNOWN lines for behavior the adapter
-// cannot change, and a JSON summary; exit code 1 on a failure, 2 when the install is refused before the first order
-// (the modules are not both enabled, a store view is not in test mode, a website or store view row overrides a
-// setting the script switches).
+// Prints numbered PASS / FAIL / SKIP lines, NOTE lines for observed facts, KNOWN lines for behavior of Mollie's module
+// the adapter cannot change (README, "Known limits"), and a JSON summary; exit code 1 on a
+// failure, 2 when the install is refused before the first order (the modules are not both enabled, a store view is
+// not in test mode, a website or store view row overrides a setting the script switches).
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,10 +63,9 @@ const h = await createHarness({ usage: `<baseUrl> <installDir> [--only ${PARTS.j
 const { base, check, skip, compose, sql, quote, copyToPhp, onCleanup, withConfig, newJourney, shot, runScenarios } = h;
 const c = createCheckoutJourney(h);
 const note = (text) => console.log(`NOTE       ${text}`);
-const knownGaps = [];
-/** A behavior the adapter cannot change from its side of the extension API: reported, never a failure. */
+const knownLimits = [];
 const known = (name, detail) => {
-    knownGaps.push(`${name}: ${detail}`);
+    knownLimits.push(`${name}: ${detail}`);
     console.log(`KNOWN      ${name}  -- ${detail}`);
 };
 
@@ -108,8 +108,9 @@ if (!enabled) refuse("Mollie's module and the adapter are not both enabled in th
 if (configured('payment/mollie_general/enabled') !== '1') refuse("Mollie's module is not enabled in the default scope, where this script reads and switches its settings");
 // The script reads and switches these in the default scope: a website or store view row would make a part test
 // something else than it says (the mode itself is checked per store view by the fixture, below).
-const SETTINGS = ['enabled', 'type', 'use_webhooks', 'currency', 'enable_methods_api', 'process_transactions_in_the_queue', 'redirect_when_transaction_fails_to']
-    .map((name) => `payment/mollie_general/${name}`).concat('payment/mollie_methods_creditcard/use_components');
+const SETTINGS = ['enabled', 'type', 'use_webhooks', 'currency', 'enable_methods_api', 'process_transactions_in_the_queue', 'redirect_when_transaction_fails_to', 'payment_images']
+    .map((name) => `payment/mollie_general/${name}`)
+    .concat(['creditcard/use_components', 'banktransfer/instructions', 'banktransfer/instructions_style'].map((name) => `payment/mollie_methods_${name}`));
 const scoped = h.scopedOverrides(SETTINGS);
 if (scoped.length > 0) refuse(`a website or store view row overrides a setting this script reads or switches in the default scope: ${scoped.join('; ')}`);
 const part = (run) => run;
@@ -252,6 +253,25 @@ const announcedIn = (page, text) => page.evaluate((wanted) => [...document.query
     .filter((e) => e.textContent.includes(wanted) && ![...e.querySelectorAll('[role="alert"], [role="status"], [aria-live]')].some((inner) => inner.textContent.includes(wanted)))
     .map((e) => e.getAttribute('role') ?? e.getAttribute('aria-live')), text);
 
+/** What the row of a method shows besides its radio: the name, the text the radio is described by, the logo. */
+const rowFacts = (page, code) => page.evaluate(async (id) => {
+    const label = document.querySelector(`label[for="${id}"]`);
+    const image = label?.querySelector('img') ?? null;
+    if (image && !image.complete) {
+        await new Promise((resolve) => {
+            image.addEventListener('load', resolve, { once: true });
+            image.addEventListener('error', resolve, { once: true });
+            setTimeout(resolve, 8000);
+        });
+    }
+    return {
+        name: label?.textContent.replace(/\s+/g, ' ').trim() ?? '',
+        described: (document.getElementById(id)?.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
+            .map((part) => document.getElementById(part)?.textContent.replace(/\s+/g, ' ').trim() ?? '').join(' '),
+        logo: image && { loaded: image.naturalWidth > 0, alt: image.getAttribute('alt'), path: new URL(image.currentSrc || image.src).pathname },
+    };
+}, `hc-pay-${code}`);
+
 /** Selects the method, presses Place Order and follows the module's route to Mollie's page. */
 async function orderAndLeave(j, label) {
     // A second attempt in the same browser has been on Mollie's pages before: only what followed this checkout load counts.
@@ -312,10 +332,15 @@ async function payAtMollie(j, label, state = 'paid') {
     return check(`${label}: Mollie sends the shopper back to the store`, await answerMollie(j.page, state), shownUrl(j.page));
 }
 
+/** The requests of the browser for the return address, as Mollie's page gave it. */
+const returnsOf = (j) => j.requests.map((request) => request.url).filter((url) => /\/mollie\/checkout\/process\/?\?/.test(url));
 /** One order of the email, paid: the checks every successful case shares. */
 async function expectPaid(label, j, email, { ordersBefore = 0, method = null, finalState = null } = {}) {
     const arrived = await c.onSuccessPage(j.page, 90000);
-    check(`${label}: the shopper lands on the success page`, arrived, `${shownUrl(j.page)} ${arrived ? '' : await pageMessages(j.page)}`);
+    const returns = returnsOf(j);
+    // The browser may give up its first request and ask again; the module sends that one to the cart.
+    if (!arrived && /\/checkout\/cart/.test(j.page.url()) && returns.filter((url) => url === returns.at(-1)).length > 1) known(`${label}: the browser asked twice for the return address`, 'the module sends the second request to the cart, the order is paid all the same');
+    else check(`${label}: the shopper lands on the success page`, arrived, `${shownUrl(j.page)} ${arrived ? '' : await pageMessages(j.page)}`);
     let order = orders(email).at(-1) ?? null;
     const all = orders(email);
     check(`${label}: exactly one order${method ? `, placed with ${method}` : ''}`, all.length === ordersBefore + 1 && (method === null || order?.method === method), `${all.length} orders, method ${order?.method}`);
@@ -413,6 +438,11 @@ await runScenarios({
                     }, `hc-pay-${code}`));
                 }
                 check('methods: every row has a name and is drawn by the checkout\'s own redirect renderer, without a field to fill', bodies.length > 0 && bodies.every((row) => row.label !== '' && row.generic && row.controls === 0), JSON.stringify(bodies).slice(0, 300));
+                const facts = [];
+                for (const code of rows) facts.push({ code, ...await rowFacts(j.page, code) });
+                const wrong = facts.filter(({ code, logo }) => !(logo?.loaded && logo.alt === '' && logo.path.endsWith(`/Mollie_Payment/images/methods/${code.replace(PREFIX, '')}.svg`)));
+                check('methods: every row shows the logo of its method, a file of the store, as decoration', facts.length > 0 && wrong.length === 0, JSON.stringify(wrong).slice(0, 300));
+                await shot(j.page, 'methods');
                 check('methods: nothing is requested from Mollie while the shopper chooses', mollieRequests(j).length === 0, `${mollieRequests(j).length} requests, first ${mollieRequests(j)[0]?.url.slice(0, 80)}`);
                 const sheet = j.requests.filter((r) => /Mollie_Payment\/css\//.test(r.url));
                 check('methods: the product page and the checkout do not load the module\'s stylesheet', sheet.length === 0, sheet[0]?.url.slice(-60));
@@ -451,7 +481,14 @@ await runScenarios({
         const method = pick(await mollieRows(j.page));
         if (!await choose(j, method, 'customer') || !await payAtMollie(j, 'customer')) return;
         const order = await expectPaid('customer', j, CUSTOMER.email, { method });
-        if (order) check('customer: the order belongs to the customer', order.guest === false);
+        if (!order) return;
+        check('customer: the order belongs to the customer', order.guest === false);
+        await j.page.goto(returnsOf(j).at(-1), { waitUntil: 'load' });
+        drainQueue();
+        const later = orders(CUSTOMER.email).at(-1);
+        check('customer: the return address opened a second time leaves the order as it is', later.id === order.id && later.state === order.state, `state ${later.state}, ${shownUrl(j.page)}`);
+        if (/\/checkout\/cart/.test(j.page.url())) known('customer: a second request for the return address', 'the module sends it to the cart');
+        else note(`customer: a second request for the return address ends on ${shownUrl(j.page)}`);
     }),
 
     outcomes: part(async () => {
@@ -748,18 +785,11 @@ await runScenarios({
         };
         await k.page.route(matcher, lose);
         await placeOrder(k.page);
-        const left = await Promise.race([onMollie(k.page, 90000).then((ok) => (ok ? 'mollie' : '')), c.onSuccessPage(k.page, 90000).then((ok) => (ok ? 'success' : ''))]);
-        await c.quiet(k, 2000);
-        const order = orders(second).at(-1);
-        const found = order ? paymentsOf(order) : [];
-        check('lost answer: the store placed exactly one order and nothing was collected', lost === 1 && orders(second).length === 1 && found.every((payment) => payment.status !== 'paid'), `${orders(second).length} orders, state ${order?.state}, payments ${found.map((payment) => payment.status).join(', ') || 'none'}`);
-        if (left === 'mollie') {
-            check('lost answer: the shopper is sent to Mollie all the same', true, shownUrl(k.page));
-        } else {
-            known('lost answer: the shopper is shown the success page without having paid',
-                `on ${shownUrl(k.page)}; the order is ${order?.state} with ${found.length} payment at Mollie. The checkout learns of the order by reading the cart and continues on the success page: a redirect entry is not asked where to go. The merchant sees an order that stays in "pending payment" (no payment id, so the module's cron job leaves it alone)`);
+        const away = await onMollie(k.page, 90000);
+        check('lost answer: the shopper is sent to Mollie all the same, with one order', lost === 1 && away && orders(second).length === 1, `${shownUrl(k.page)}, ${orders(second).length} orders`);
+        if (away && check('lost answer: the payment is made on Mollie\'s page', await toStatePage(k.page) && await answerMollie(k.page, 'paid'), shownUrl(k.page))) {
+            await expectPaid('lost answer', k, second, { method });
         }
-        clean(k, 'lost answer');
     }),
 
     settings: part(async () => {
@@ -781,6 +811,43 @@ await runScenarios({
         await j.close();
         restoreCard();
 
+        // The rows follow the two settings the module has for them: its logos, and a text for a method paid later.
+        const instructions = 'Please pay before we ship your order. <b>Name the order number.</b>';
+        const restoreRows = withConfig('the logos off, instructions for bank transfer', {
+            'payment/mollie_general/payment_images': '0',
+            'payment/mollie_methods_banktransfer/instructions_style': 'info',
+            'payment/mollie_methods_banktransfer/instructions': instructions,
+        });
+        const rowsOf = async (page) => {
+            const rows = [];
+            for (const code of await mollieRows(page)) rows.push({ code, ...await rowFacts(page, code) });
+            return rows;
+        };
+        const r = await guestAtPayment('settings-rows');
+        const shown = await rowsOf(r.page);
+        check('logos switched off in the module: no row shows one', shown.length > 0 && shown.every((row) => row.name !== '' && row.logo === null), shown.filter((row) => row.logo !== null).map((row) => row.code).join(', '));
+        const transfer = shown.find((row) => row.code === PREFIX + 'banktransfer');
+        if (transfer) {
+            check('instructions of a method: its row shows them as plain text, tied to the radio, and no other row does', transfer.described === instructions && shown.filter((row) => row.described !== '').length === 1, JSON.stringify(shown.filter((row) => row.described !== '')).slice(0, 300));
+            await shot(r.page, 'instructions');
+        } else {
+            skip('instructions of a method', 'the test profile does not offer bank transfer');
+        }
+        clean(r, 'settings of the rows');
+        await r.close();
+        restoreRows();
+
+        // The style decides whether the text is shown.
+        const restoreStyle = withConfig('instructions for bank transfer, switched off', {
+            'payment/mollie_methods_banktransfer/instructions_style': 'none',
+            'payment/mollie_methods_banktransfer/instructions': instructions,
+        });
+        const n = await guestAtPayment('settings-none');
+        const silent = await rowsOf(n.page);
+        check('instructions switched off in the module: no row shows a text', silent.length > 0 && silent.every((row) => row.name !== '' && row.described === ''), JSON.stringify(silent.filter((row) => row.described !== '')).slice(0, 300));
+        await n.close();
+        restoreStyle();
+
         // The module can send the shopper to the checkout instead of the cart after a failed payment.
         const restoreTarget = withConfig('failed payments return to the checkout', { 'payment/mollie_general/redirect_when_transaction_fails_to': 'redirect_to_checkout_payment' });
         const email = guestEmail('settings-target');
@@ -792,15 +859,11 @@ await runScenarios({
             const order = orders(email).at(-1);
             check('return to the checkout: the checkout opens with the cart given back, ready for another attempt', mounted && /\/checkout\/?(#.*)?$/.test(k.page.url()) && activeCartItems(order?.quoteId ?? 0) === 1,
                 `${shownUrl(k.page)}, ${activeCartItems(order?.quoteId ?? 0)} items in the active cart`);
-            const here = `${await pageMessages(k.page)} ${await c.visibleErrors(k.page)}`.trim();
-            if (/fail|declin|try again/i.test(here)) {
-                check('return to the checkout: the module\'s message is shown in the checkout', true, here.slice(0, 120));
-            } else {
-                await k.page.goto(`${base}/checkout/cart/`, { waitUntil: 'load' });
-                await c.quiet(k, 1500);
-                known('return to the checkout: the module\'s message is not shown in the checkout',
-                    `the checkout page has no place for a message a controller queued before redirecting to it; the message waits for the next page that has one (the cart then says: ${(await pageMessages(k.page)).slice(0, 80) || 'nothing'}). With the module's default, "redirect to the cart", the shopper reads it at once`);
-            }
+            const here = await pageMessages(k.page);
+            check('return to the checkout: the module\'s message is shown in the checkout', /fail|declin|try again/i.test(here), here.slice(0, 160));
+            const regions = here === '' ? [] : await announcedIn(k.page, here.split(' | ')[0]);
+            check('return to the checkout: the message is written into exactly one live region', regions.length === 1, `${regions.length} regions: ${regions.join(', ')}`);
+            await shot(k.page, 'return-to-checkout');
             clean(k, 'return to the checkout');
         }
         await k.close();
@@ -850,4 +913,4 @@ await runScenarios({
         await shot(phone.page, 'a11y-320');
         clean(phone, '320 px');
     }),
-}, () => ({ webhooks: SELF ? 'sent by the script' : 'sent by Mollie', known: knownGaps }));
+}, () => ({ webhooks: SELF ? 'sent by the script' : 'sent by Mollie', known: knownLimits }));

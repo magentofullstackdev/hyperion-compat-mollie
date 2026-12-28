@@ -37,8 +37,8 @@ const RENDERER_POOL = 'Magentofullstackdev\\HyperionCheckout\\Model\\Payment\\Re
 /** Keys of a payment renderer entry, as the documentation of the extension pools lists them. */
 const DOCUMENTED_ENTRY_KEYS = [
     'method', 'pattern', 'type', 'tag', 'module', 'redirect_route', 'redirect_config_path', 'redirect_hosts',
-    'fields', 'owns_place_order', 'eager', 'awaits_ready', 'saves_on_selection', 'sort_order', 'options',
-    'options_provider', 'phrases', 'api_version',
+    'fallback_route', 'description', 'logo', 'fields', 'owns_place_order', 'eager', 'awaits_ready',
+    'saves_on_selection', 'sort_order', 'options', 'options_provider', 'phrases', 'api_version',
 ];
 /** Keys of a pool entry that Hyperion reserves for its own modules. */
 const RESERVED_ENTRY_KEYS = ['internal', 'builtin', 'firstParty'];

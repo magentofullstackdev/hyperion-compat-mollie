@@ -8,8 +8,9 @@
 
     Makes the payment methods of Mollie's official module (mollie_methods_*)
     work in the Hyperion checkout. The adapter registers one payment renderer
-    in etc/frontend/di.xml and, where Hyperion renders the page, replaces the
-    template of Mollie's waiting page and drops the stylesheet of Mollie's
+    in etc/frontend/di.xml, gives each row the logo and the instructions the
+    module is configured with and, where Hyperion renders the page, replaces
+    the template of Mollie's waiting page and drops the stylesheet of Mollie's
     own checkout rows. It has no plugin and no preference, and references no
     Mollie class.
 -->

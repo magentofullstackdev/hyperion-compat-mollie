@@ -11,8 +11,9 @@ It works with Mollie's module, it does not replace it: the payment, the order, t
 - One entry in Hyperion's payment renderer pool serves the whole family `mollie_methods_*` as a redirect method, through Hyperion's public extension API only. No rebuild of Hyperion, no plugin, no preference, no Mollie class named in PHP, no JavaScript in the checkout.
 - 35 of the methods the module's admin lists are served this way and none of them needed code of its own: iDEAL, cards, Bancontact, bank transfer, PayPal, Klarna, Satispay and the others. Four are left out on purpose, see "Not in this release".
 - Which methods a cart is offered is decided by Mollie's module, which asks Mollie for the amount, the currency and the billing country of the cart. The adapter adds no filter.
+- Each row shows the title and the logo of its method and, for bank transfer and Multibanco, the payment instructions of the store, all as configured in Mollie's module. The logos are files of that module, served by the store.
 - The browser requests nothing from Mollie while the shopper is in the checkout. The payment is created after the order, by the module's own route.
-- A failed, canceled or expired payment brings the shopper back to the cart, with the cart restored and the module's message.
+- A failed, canceled or expired payment brings the shopper back to the cart (or to the checkout, a setting of the module), with the cart restored and the module's message.
 - The module's page that waits for a payment still open at the return is replaced under the Hyperion theme: the original polls with RequireJS, which the theme does not load. The replacement is a small page in the store's design with a status message, the same polling and, after ten seconds, a link to go on.
 - The module's stylesheet for its Luma rows is no longer loaded by the Hyperion checkout, nor on product pages under the Hyperion theme.
 - A store view on another theme, or with the Hyperion checkout switched off, keeps the pages of Mollie's module as they are.
@@ -23,7 +24,7 @@ It works with Mollie's module, it does not replace it: the payment, the order, t
 
 | | |
 |---|---|
-| Hyperion | `0.9.0-beta.10` or later (`magentofullstackdev/module-hyperion-checkout`) |
+| Hyperion | `0.9.0-beta.11` or later (`magentofullstackdev/module-hyperion-checkout`) |
 | Mollie's module | `mollie/magento2` 3.4.1 or a later 3.4 release (verified with 3.4.1) |
 | Platform | Magento Open Source 2.4.8 / 2.4.9, Mage-OS 3.6 / 4.x |
 | PHP | 8.3, 8.4, 8.5 |
@@ -67,11 +68,13 @@ The adapter has no settings and changes none of the module's. What matters on a 
 
 | Setting (Stores > Configuration > Mollie) | What to know |
 |---|---|
-| Webhooks | Required, as with the Luma checkout. The page the shopper returns to never updates the order: the order becomes "Processing" (or is canceled) when Mollie's webhook arrives. Mollie refuses to create a payment for a store it cannot reach, so a local environment needs a tunnel and a custom webhook URL, or, in test mode only, webhooks disabled. |
+| Use webhooks | Required, as with the Luma checkout. The page the shopper returns to never updates the order: the order becomes "Processing" (or is canceled) when Mollie's webhook arrives. Mollie refuses to create a payment for a store it cannot reach, so a local environment needs a tunnel and a custom webhook URL, or, in test mode only, webhooks disabled. |
 | Cron | With "Process transactions in the queue" on (the module's default) the webhook only queues the update; Magento's cron runs the consumer `mollie.transaction.processor`. Without cron a paid order stays in "Pending Payment". |
-| When a payment fails, redirect to | Keep the default, the cart. The checkout page of Hyperion has no place for a message that was queued before the redirect, so with one of the two checkout targets the shopper returns to the checkout with the cart restored and reads the message only on the next page that shows messages. |
+| Order Management > Fallback > Redirect user when redirect fails | Where a failed payment returns to, the cart (the default) or the checkout: on both the shopper finds the cart restored and reads the module's message at once. The two checkout targets open the same page. |
+| Show Icons | On by default: every payment row shows the logo of its method. |
+| Bank transfer and Multibanco > Instructions style, Instructions | The text is shown under the title of the row, as one paragraph of plain text. The style decides only whether it is shown ("No instructions" or any other): the colors of a message are not used. |
 | Credit card > Use Mollie Components | Not supported in this release. With it on, the shopper still pays: the order is placed without a card token and the card is typed on Mollie's page. |
-| Methods API | Keep it on (the default). With it off every active method is offered, also the ones your Mollie profile lacks. |
+| Enable the methods API | Keep it on (the default). With it off every active method is offered, also the ones your Mollie profile lacks. |
 | Payment Methods > Point Of Sale | Switch it off. The module ships it active and this adapter does not serve it, so Hyperion reports it as a hidden payment method (in its admin list and in the log) until you do. |
 
 `bin/magento hyperion:checkout:payments` lists every payment method and whether a renderer serves it; the admin shows the hidden ones under Hyperion's checkout settings.
@@ -95,6 +98,9 @@ The adapter has no settings and changes none of the module's. What matters on a 
 | Reload with the method selected | still selected, pays |
 | Terms and conditions | Place Order waits for the box; the order carries the agreement |
 | An order request that fails on the way | a message, no order; the next attempt pays |
+| The order is placed and its answer never reaches the browser | the shopper is sent to Mollie's page all the same and pays; one order |
+| A failed payment with the module set to return to the checkout | the checkout with the cart and the module's message, announced once |
+| Logos and instructions of the rows, on and off | as configured, a logo is decoration for a screen reader, the instructions are the description of the row's radio button |
 | "Use Mollie Components" enabled | no script of Mollie in the checkout, the card is typed on Mollie's page |
 | Names of the rows, keyboard, 320 px viewport | pass |
 
@@ -114,15 +120,14 @@ The stores of the run are local hosts Mollie cannot reach. The script therefore 
 
 ## Known limits
 
-- A payment row shows the title of the method: no logo, no issuer list and no instructions text.
-- If the browser loses the answer to the order request, the checkout finds the placed order by reading the cart and continues on the success page without sending the shopper to Mollie. Nothing is collected and the order stays in "Pending Payment" without a payment id.
+- A payment row has no issuer list: the bank or the gift card brand is chosen on Mollie's page.
 - An order exists before the shopper pays. One that is abandoned on Mollie's page (the Back button, a closed browser) stays in "Pending Payment" until Mollie's webhook reports the payment as expired, as in the Luma checkout.
 - "Continue without waiting" on the waiting page, while the payment is still open, ends as the module decides: the cart is given back with its "Transaction failed" message, as at the end of the minute the page waits by itself. A shopper who then completes the payment at the bank still gets that order paid by the webhook. The link is therefore shown only after ten seconds, or when the state of the payment cannot be read.
-- Mollie's module sends the first request to its return address to the success page and any later request for the same payment to the cart. A browser that asks twice (a reload, or a first request it gave up on) leaves a shopper who paid on the cart page; the order is paid all the same. This is the module's behavior on any theme, seen once in about fifty returns of the test runs.
+- Mollie's module sends the first request to its return address to the success page and any later request for the same payment to the cart. A browser that asks twice (a reload, or a first request it gave up on) leaves a shopper who paid on the cart page; the order is paid all the same. This is the module's behavior on any theme; it came up twice by itself in the test runs.
 
 ## How it works
 
-[`docs/upstream-protocol.md`](docs/upstream-protocol.md) is the one page note on what the adapter relies on in Mollie's module: its routes, the block of its waiting page, its configuration paths. The adapter itself is one renderer entry (`etc/frontend/di.xml`), one observer that adds two layout handles under the Hyperion theme, three layout files, one template with its script and stylesheet. Read it again when Mollie's module changes; `Test/Unit/UpstreamContractTest.php` checks the same points against the installed module.
+[`docs/upstream-protocol.md`](docs/upstream-protocol.md) is the one page note on what the adapter relies on in Mollie's module: its routes, the block of its waiting page, its configuration paths. The adapter itself is one renderer entry (`etc/frontend/di.xml`), one class that reads the logo and the instructions of a row from the module's settings, one observer that adds two layout handles under the Hyperion theme, three layout files, one template with its script and stylesheet. Read it again when Mollie's module changes; `Test/Unit/UpstreamContractTest.php` checks the same points against the installed module.
 
 ## Development
 

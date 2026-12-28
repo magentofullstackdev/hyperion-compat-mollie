@@ -91,6 +91,39 @@ class UpstreamContractTest extends TestCase
         );
     }
 
+    public function testEveryMethodAShopperIsOfferedHasALogo(): void
+    {
+        $defaults = $this->xpath($this->upstream . '/etc/config.xml');
+        $images = $this->upstream . '/view/frontend/web/images/methods/';
+        $checked = 0;
+        foreach (self::SERVED as $name) {
+            // What no setting can switch on (a retired method, the shared settings) needs none.
+            if (!is_file($this->upstream . '/etc/adminhtml/methods/' . $name . '.xml')) {
+                continue;
+            }
+            self::assertFileExists($images . $name . '.svg');
+            ++$checked;
+        }
+
+        self::assertSame(35, $checked);
+        self::assertSame('1', $defaults->evaluate('string(/config/default/payment/mollie_general/payment_images)'));
+    }
+
+    public function testTheInstructionsOfAMethodAreSettingsOfMolliesModule(): void
+    {
+        $defaults = $this->xpath($this->upstream . '/etc/config.xml');
+        $methods = [];
+        $nodes = $defaults->query('/config/default/payment/*[instructions_style]');
+        self::assertInstanceOf(\DOMNodeList::class, $nodes);
+        foreach ($nodes as $node) {
+            $methods[] = $node->nodeName;
+            self::assertSame('none', $defaults->evaluate('string(instructions_style)', $node));
+            self::assertSame(1.0, $defaults->evaluate('count(instructions)', $node));
+        }
+
+        self::assertSame(['mollie_methods_banktransfer', 'mollie_methods_multibanco'], $methods);
+    }
+
     public function testTheRedirectRouteExists(): void
     {
         self::assertSame(

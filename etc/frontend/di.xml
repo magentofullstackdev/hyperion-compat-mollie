@@ -16,6 +16,7 @@
                     <item name="pattern" xsi:type="string">mollie_methods_(?!(?:applepay|pointofsale|expresscomponents|paymentlink|reorder)$)[a-z0-9]+</item>
                     <item name="type" xsi:type="string">redirect</item>
                     <item name="redirect_route" xsi:type="string">mollie/checkout/redirect</item>
+                    <item name="options_provider" xsi:type="string">Magentofullstackdev\HyperionCompatMollie\Model\Hyperion\MethodOptions</item>
                     <item name="api_version" xsi:type="string">1</item>
                     <item name="sort_order" xsi:type="number">100</item>
                 </item>

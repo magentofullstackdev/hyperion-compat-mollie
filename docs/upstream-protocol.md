@@ -9,7 +9,7 @@ the ones a file can show.
 
 The adapter contains no code of Mollie's module. It uses the module's
 storefront routes, one REST route, one block of its layout, the names of two
-of its pages and its configuration paths.
+of its pages, its configuration paths and its logo files.
 
 ## Methods and flow
 
@@ -36,8 +36,19 @@ of its pages and its configuration paths.
 - Placing the order creates no payment at Mollie. The module leaves the order
   in `pending_payment`; the payment is created by the redirect route below.
 - The module adds its messages for the shopper through Magento's message
-  manager (the `mage-messages` cookie) and records them a second time for its
-  Luma renderer (`checkoutConfig.payment.mollie.messages`).
+  manager (the `mage-messages` cookie), which the cart and the checkout of
+  Hyperion show, and records them a second time for its Luma renderer
+  (`checkoutConfig.payment.mollie.messages`), which is not used here.
+- The title of a method (`payment/mollie_methods_<name>/title`) reaches the
+  row through Magento's payment method list. The logo of a method is a static
+  file of the module, `view/frontend/web/images/methods/<name>.svg`; the row
+  names it by its file id (`Mollie_Payment::images/methods/<name>.svg`).
+  Bank transfer and Multibanco have instructions, a plain text the module
+  prints escaped, with its line breaks; the row shows it as its description,
+  one paragraph without them.
+- The pool entry opens the redirect route without a parameter; the route then
+  finds the order in the session. It is therefore the right page also when the
+  browser never got the answer of the order request.
 
 ## Routes
 
@@ -84,7 +95,9 @@ mode only), or to `custom_url` with `custom_webhook_url` pointing at a tunnel.
 | `payment/mollie_general/use_webhooks` | `enabled` (default), `custom_url`, `disabled` | see above |
 | `payment/mollie_general/process_transactions_in_the_queue` | `1` (default), `0` | see above |
 | `payment/mollie_general/enable_methods_api` | `1` (default), `0` | off: every active method is offered, also the ones the profile lacks |
-| `payment/mollie_general/redirect_when_transaction_fails_to` | `redirect_to_cart` (default), `redirect_to_checkout_shipping`, `redirect_to_checkout_payment` | where a failed payment returns to; only the cart shows the message at once |
+| `payment/mollie_general/redirect_when_transaction_fails_to` | `redirect_to_cart` (default), `redirect_to_checkout_shipping`, `redirect_to_checkout_payment` | where a failed payment returns to; both pages show the message at once |
+| `payment/mollie_general/payment_images` | `1` (default), `0` | the logo in every payment row |
+| `payment/mollie_methods_banktransfer/instructions_style`, `instructions` (also `mollie_methods_multibanco`) | `none` (default), `plain`, `info`, `warning`, `success`; a text | the description of the row, unless the style is `none` |
 | `payment/mollie_general/currency` | `1` (default): Mollie is asked for the base total in the base currency; `0`: the order total | the amount the e2e script expects |
 | `payment/mollie_methods_creditcard/use_components` | `0` (default), `1` | on: the hosted card page still pays |
 
