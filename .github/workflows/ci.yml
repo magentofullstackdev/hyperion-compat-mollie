@@ -23,8 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: The waiting page script, and each check of the public API gate on a planted violation
@@ -48,16 +48,16 @@ jobs:
           - { label: php-8.3, line: '4', mageos: '4.2.*', php: '8.3' }
           - { label: tier-2, line: '3.6', mageos: '3.6.*', php: '8.4', predis2: true }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           path: adapter
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: ${{ matrix.php }}
           extensions: bcmath, gd, intl, mbstring, pdo_mysql, soap, sockets, sodium, xsl, zip
           tools: composer:v2
           coverage: none
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         if: matrix.label == 'gate'
         with:
           node-version: '22'
@@ -96,7 +96,7 @@ jobs:
       - name: Locate the Composer cache
         id: composer-cache
         run: echo "dir=$(composer config --global cache-files-dir)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
           key: composer-${{ matrix.label }}-php${{ matrix.php }}-mageos${{ matrix.mageos }}
