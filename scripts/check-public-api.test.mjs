@@ -29,7 +29,9 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
 const HYPERION = {
     'HyperionCheckout/registration.php': "<?php\n// Magentofullstackdev_HyperionCheckout\n",
     'HyperionCheckout/Api/PaymentMethodOptionsProviderInterface.php': "<?php\n/**\n * The rows of a family.\n *\n * @api\n */\ninterface PaymentMethodOptionsProviderInterface {}\n",
-    'HyperionCheckout/Model/Payment/RendererPool.php': "<?php\n/**\n * The pool.\n *\n * @api\n */\nclass RendererPool {}\n",
+    // As Hyperion ships it: the class is internal, the arguments a di.xml gives its constructor are public.
+    'HyperionCheckout/Model/Payment/RendererPool.php': "<?php\n/**\n * The pool.\n *\n * @internal\n */\nclass RendererPool\n{\n"
+        + '    /**\n     * @api\n     * @param array $renderers\n     */\n    public function __construct(private readonly array $renderers = []) {}\n}\n',
     'HyperionCheckout/Model/Internal.php': "<?php\n/**\n * Internal.\n */\nclass Internal {}\n",
     'HyperionCore/registration.php': "<?php\n// Magentofullstackdev_HyperionCore\n",
     'HyperionCore/Model/Design/ThemeScope.php': "<?php\n/**\n * The theme of the request.\n *\n * @api\n */\nclass ThemeScope {}\n",
@@ -52,7 +54,8 @@ function plant(files = {}) {
     const module = join(root, 'module');
     const hyperion = join(root, 'hyperion');
     for (const path of ['registration.php', 'etc', 'i18n', 'view', 'Model', 'Observer', 'Test']) {
-        if (existsSync(join(ROOT, path))) cpSync(join(ROOT, path), join(module, path), { recursive: true });
+        // dereference: in a checkout whose directories are links, a copy of the link would let a test write into the module itself.
+        if (existsSync(join(ROOT, path))) cpSync(join(ROOT, path), join(module, path), { recursive: true, dereference: true });
     }
     write(module, files);
     write(hyperion, HYPERION);
@@ -241,6 +244,55 @@ test('a Hyperion class that is not marked @api is found, in PHP, in a template a
         assert.equal(problems.length, 1, Object.keys(files)[0]);
         assert.match(problems[0], /Internal is not marked @api/);
     }
+});
+
+const POOL = 'Magentofullstackdev\\HyperionCheckout\\Model\\Payment\\RendererPool';
+
+test('a class whose constructor alone is public may get arguments in a di.xml, and a test may name it', () => {
+    const { module, hyperion } = plant();
+    assert.match(shipped(POOL_CONFIG), /<type name="Magentofullstackdev\\HyperionCheckout\\Model\\Payment\\RendererPool">/);
+    assert.ok(existsSync(join(module, 'Test/Unit/Etc/DiConfigTest.php')));
+    assert.deepEqual(checkApiMarkers(module, hyperion), []);
+});
+
+for (const [where, path, content] of [
+    ['the code of the module', 'Model/Other.php', `<?php\nuse ${POOL};\n`],
+    ['a template', 'view/frontend/templates/other.phtml', `<?php /** @var \\${POOL} $pool */ ?>\n`],
+    ['another XML file', 'etc/frontend/other.xml', `<config><event name="x"><observer name="y" instance="${POOL}"/></event></config>\n`],
+]) {
+    test(`a class whose constructor alone is public is found in ${where}`, () => {
+        const { module, hyperion } = plant({ [path]: content });
+        const problems = checkApiMarkers(module, hyperion);
+        assert.equal(problems.length, 1);
+        assert.match(problems[0], new RegExp(`^${path.replaceAll('.', '\\.')}:\\d+: .*RendererPool is public for the arguments a di\\.xml gives it only`));
+    });
+}
+
+for (const [what, xml] of [
+    ['injected into another class', `<type name="X"><arguments><argument name="y" xsi:type="object">${POOL}</argument></arguments></type>`],
+    ['the base of a virtual type', `<virtualType name="X" type="${POOL}"><arguments><argument name="renderers" xsi:type="array"/></arguments></virtualType>`],
+    ['given another lifetime', `<type name="${POOL}" shared="false"/>`],
+    ['given a plugin next to its arguments', `<type name="${POOL}"><arguments><argument name="renderers" xsi:type="array"/></arguments><plugin name="p" type="X"/></type>`],
+    ['given arguments in one place and injected in another', `<type name="${POOL}"><arguments><argument name="renderers" xsi:type="array"/></arguments></type><type name="X"><arguments><argument name="y" xsi:type="object">${POOL}</argument></arguments></type>`],
+]) {
+    test(`a class whose constructor alone is public is found in a di.xml when it is ${what}`, () => {
+        const { module, hyperion } = plant({ [POOL_CONFIG]: `<config>${xml}</config>\n` });
+        const problems = checkApiMarkers(module, hyperion);
+        assert.equal(problems.length, 1);
+        assert.match(problems[0], /^etc\/frontend\/di\.xml:1: .*RendererPool is public for the arguments a di\.xml gives it only/);
+    });
+}
+
+test('a mark on another method than the constructor does not count', () => {
+    const { module, hyperion } = plant({ 'etc/frontend/other.xml': '<config><type name="Magentofullstackdev\\HyperionCheckout\\Model\\Internal"/></config>\n' });
+    write(hyperion, {
+        'HyperionCheckout/Model/Internal.php': '<?php\n/**\n * Internal.\n */\nclass Internal\n{\n'
+            + '    /**\n     * @api\n     */\n    public function hit(): bool { return true; }\n\n'
+            + '    /**\n     * Starts empty.\n     */\n    public function __construct() {}\n}\n',
+    });
+    const problems = checkApiMarkers(module, hyperion);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /Internal is not marked @api/);
 });
 
 test('a Hyperion class that does not exist is found', () => {

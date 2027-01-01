@@ -13,7 +13,9 @@
  *      renderer entry uses documented keys only, and no key reserved for
  *      Hyperion's own modules.
  *   3. PHP and XML: every Hyperion class or interface the module names is
- *      marked `@api`.
+ *      marked `@api`. A class whose constructor alone carries the mark is a
+ *      di.xml contract: a di.xml may give it arguments, the code of the module
+ *      may not name it.
  *
  * The module has no package source to check: a `frontend/` directory fails the
  * first check, because nothing here would read its imports.
@@ -231,14 +233,15 @@ function classFiles(root) {
     return listFiles(root).filter((file) => /\.(?:php|phtml|xml)$/.test(file));
 }
 
-/** Every Hyperion class the module names in PHP or XML, with where. */
+/** Every Hyperion class the module names in PHP or XML, with every place (`file:line`). */
 export function referencedHyperionClasses(root) {
     const references = new Map();
     for (const file of classFiles(root)) {
         const text = readFileSync(join(root, file), 'utf8');
         for (const match of text.matchAll(HYPERION_CLASS)) {
             const name = normalizeClass(match[0]);
-            if (!references.has(name)) references.set(name, `${file}:${lineOf(text, match.index)}`);
+            if (!references.has(name)) references.set(name, []);
+            references.get(name).push(`${file}:${lineOf(text, match.index)}`);
         }
     }
     return references;
@@ -256,7 +259,31 @@ function hyperionModules(hyperionDirectory) {
     return modules;
 }
 
-/** Check 3: every referenced Hyperion class or interface carries `@api`. */
+const API_MARK = /^\s*\*\s*@api\b/m;
+
+/** The docblock right above the constructor, or an empty string. */
+function constructorDocblock(source) {
+    return source.match(/\/\*\*(?:(?!\*\/)[\s\S])*\*\/(?=\s*public function __construct\b)/)?.[0] ?? '';
+}
+
+/**
+ * Whether `file` is a di.xml whose `places` mentions of the class are all a
+ * `<type>` that holds its arguments and nothing else: no injection of the
+ * class, no virtual type of it, no other lifetime, no plugin.
+ */
+function givesArgumentsOnly(root, file, name, places) {
+    if (!/(?:^|\/)di\.xml$/.test(file)) return false;
+    const between = '(?:\\s|<!--[\\s\\S]*?-->)*';
+    const type = new RegExp(`<type\\s+name="${name.replaceAll('\\', '\\\\')}"\\s*>${between}<arguments>(?:(?!</arguments>)[\\s\\S])*</arguments>${between}</type>`, 'g');
+    return (readFileSync(join(root, file), 'utf8').match(type) ?? []).length === places;
+}
+
+/**
+ * Check 3: every referenced Hyperion class or interface carries `@api`.
+ *
+ * On the constructor alone the mark covers the arguments a di.xml gives the
+ * class. That place is a configuration file, or a unit test that reads it.
+ */
 export function checkApiMarkers(root, hyperionDirectory) {
     const problems = [];
     if (!hyperionDirectory || !existsSync(hyperionDirectory)) {
@@ -265,21 +292,28 @@ export function checkApiMarkers(root, hyperionDirectory) {
     const modules = hyperionModules(hyperionDirectory);
     if (modules.size === 0) return [`no Hyperion module found under "${hyperionDirectory}"`];
 
-    for (const [name, where] of referencedHyperionClasses(root)) {
+    for (const [name, places] of referencedHyperionClasses(root)) {
         const [, module, ...rest] = name.split('\\');
         const directory = modules.get(module);
         const file = directory ? `${join(directory, ...rest)}.php` : null;
         if (file === null || !existsSync(file)) {
-            problems.push(`${where}: ${name} was not found in the Hyperion modules`);
+            problems.push(`${places[0]}: ${name} was not found in the Hyperion modules`);
             continue;
         }
         const source = readFileSync(file, 'utf8');
         const declaration = source.search(/^(?:(?:abstract|final|readonly)\s+)*(?:class|interface|trait|enum)\s/m);
         const docblocks = [...source.slice(0, declaration < 0 ? source.length : declaration).matchAll(/\/\*\*[\s\S]*?\*\//g)];
         const last = docblocks.at(-1)?.[0] ?? '';
-        if (!/^\s*\*\s*@api\b/m.test(last)) {
-            problems.push(`${where}: ${name} is not marked @api: it is not part of Hyperion's public API`);
+        if (API_MARK.test(last)) continue;
+        if (API_MARK.test(constructorDocblock(source))) {
+            const fileOf = (place) => place.slice(0, place.lastIndexOf(':'));
+            const other = places.find((place) => !place.startsWith('Test/')
+                && !givesArgumentsOnly(root, fileOf(place), name, places.filter((one) => fileOf(one) === fileOf(place)).length));
+            if (other === undefined) continue;
+            problems.push(`${other}: ${name} is public for the arguments a di.xml gives it only, nothing else may name it`);
+            continue;
         }
+        problems.push(`${places[0]}: ${name} is not marked @api: it is not part of Hyperion's public API`);
     }
     return problems;
 }
